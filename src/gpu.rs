@@ -22,6 +22,7 @@ impl Gpu {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: None,
             force_fallback_adapter: false,
+            apply_limit_buckets: false,
         }))
         .map_err(|_| ShaderError::NoAdapter)?;
 
@@ -30,6 +31,8 @@ impl Gpu {
                 label: None,
                 required_features: wgpu::Features::empty(),
                 required_limits: wgpu::Limits::downlevel_defaults(),
+                default_queue: wgpu::QueueDescriptor::default(),
+                experimental_features: wgpu::ExperimentalFeatures::default(),
                 memory_hints: wgpu::MemoryHints::Performance,
                 trace: wgpu::Trace::Off,
             }))?;
@@ -89,19 +92,20 @@ impl Gpu {
         let src = format!("{PRELUDE}\n{user_wgsl}");
 
         // catching validation errors here so bad wgsl returns Err instead of panicking the thread
-        device.push_error_scope(wgpu::ErrorFilter::Validation);
+        // wgpu 31 hands back a guard that you have to pop yourself, like a very polite bouncer
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,
             source: wgpu::ShaderSource::Wgsl(src.into()),
         });
-        if let Some(err) = pollster::block_on(device.pop_error_scope()) {
+        if let Some(err) = pollster::block_on(scope.pop()) {
             return Err(ShaderError::Wgsl(err.to_string()));
         }
 
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
-            bind_group_layouts: &[bind_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(bind_layout)],
+            immediate_size: 0,
         });
 
         Ok(
@@ -127,7 +131,7 @@ impl Gpu {
                 primitive: wgpu::PrimitiveState::default(),
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
-                multiview: None,
+                multiview_mask: None,
                 cache: None,
             }),
         )
