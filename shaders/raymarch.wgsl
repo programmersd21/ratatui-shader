@@ -1,4 +1,10 @@
 // fixing the aspect ratio first because i don't want my sphere looking like an egg
+// last joke was hilarious forgive me devs (*≧▽≦*)
+// my keyboard is gonna start laughing now ( or i think in pain for typing so much )
+// and yes, forgive me for too many comments in this file (btw no ai was used, for all of these are written by me, soumalya.)
+// i took my time for writing these cuz i love u guys <3 no clanker could have loved yall this much tbh lol they have no inner feelings
+// i think this is one of the most important files; so i had to explain a lot uWu
+
 fn fs_main(uv: vec2<f32>) -> vec4<f32> {
     // getting the screen proportions, with a tiny safety check to avoid division by zero
     let aspect = u.res.x / max(u.res.y, 1.0);
