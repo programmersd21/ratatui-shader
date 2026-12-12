@@ -26,6 +26,25 @@ thiserror = "2.0"
 ratatui = "0.30.2"
 crossterm = "0.29.0"
 
+[[example]]
+name = "plasma"
+required-features = ["presets"]
+
+[[example]]
+name = "wave"
+required-features = ["presets"]
+
+[[example]]
+name = "overlay"
+required-features = ["presets"]
+
+[[test]]
+name = "wgsl_validation"
+required-features = ["presets"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
