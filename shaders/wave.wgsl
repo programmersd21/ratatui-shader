@@ -1,22 +1,26 @@
-// glowing neon ribbons, with glow from 1/(d + eps) and tone mapping
-// the old version divided by max(d, 0.004) and clipped to flat white bars, oops
-// ribbon layout borrowed from the classic swaying-ribbons shader pattern
-const TAU: f32 = 6.28318530718;
-
+// crisp bounded ribbons without additive white blowout, compresses cleanly in gifs
 fn fs_main(uv: vec2<f32>) -> vec4<f32> {
-    let aspect = u.res.x / max(u.res.y, 1.0);
-    let p = vec2((uv.x * 2.0 - 1.0) * aspect, 1.0 - uv.y * 2.0);
-    var col = vec3(0.02, 0.01, 0.05);
+    let p = uv * 2.0 - 1.0;
+    var col = vec3(0.05, 0.05, 0.08);
 
-    for (var i = 0; i < 5; i++) {
+    let colors = array<vec3<f32>, 4>(
+        vec3(0.96, 0.36, 0.42),
+        vec3(0.98, 0.72, 0.25),
+        vec3(0.24, 0.84, 0.68),
+        vec3(0.32, 0.62, 0.98),
+    );
+
+    for (var i = 0; i < 4; i++) {
         let fi = f32(i);
-        let wave = 0.30 * sin(p.x * (1.5 + fi * 0.4) + u.time * (0.6 + fi * 0.15) + fi * 1.7);
-        let d = abs(p.y - wave + 0.22 * fi - 0.44);
-        let tint = 0.5 + 0.5 * cos(TAU * (fi * 0.15 + vec3(0.0, 0.33, 0.67)) + u.time * 0.3);
-        col += tint * (0.012 / (d + 0.004));
+        let offset = (fi - 1.5) * 0.24;
+        let wave = offset + sin(p.x * (2.2 + fi * 0.4) + u.time * (1.4 + fi * 0.25) + fi) * 0.22;
+        let dist = abs(p.y - wave);
+
+        // tight core + controlled falloff so colors stay separated instead of bleeding
+        let core = smoothstep(0.032, 0.006, dist);
+        let halo = smoothstep(0.11, 0.01, dist) * 0.25;
+        col = mix(col, colors[i], clamp(core + halo, 0.0, 1.0));
     }
 
-    // soft tone curve keeps the cores bright without turning them into white tape
-    col = vec3(1.0) - exp(-col);
-    return vec4(pow(clamp(col, vec3(0.0), vec3(1.0)), vec3(0.9)), 1.0);
+    return vec4(col, 1.0);
 }
