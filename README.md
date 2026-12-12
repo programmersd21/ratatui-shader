@@ -2,7 +2,7 @@
 
 renders wgsl fragment shaders offscreen with wgpu and blits them into ratatui using 24-bit half-block (`▀`) cells. targets ratatui 0.30 and rust 1.88+.
 
-![demo](assets/demo.gif?v=2)
+![demo](assets/demo.gif)
 
 [docs](https://docs.rs/ratatui-shader) · [repo](https://github.com/programmersd21/ratatui-shader)
 
