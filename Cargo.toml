@@ -1,0 +1,31 @@
+[package]
+name = "ratatui-shader"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88.0"
+description = "Offscreen wgpu WGSL fragment shader widget for Ratatui using 60 FPS true-color half-blocks"
+repository = "https://github.com/programmersd21/ratatui-shader"
+documentation = "https://docs.rs/ratatui-shader"
+license = "MIT OR Apache-2.0"
+keywords = ["ratatui", "tui", "shader", "wgsl", "wgpu"]
+categories = ["command-line-interface", "graphics", "rendering"]
+exclude = ["assets/*", ".github/*"]
+
+[features]
+default = ["presets"]
+presets = []
+
+[dependencies]
+ratatui-core = "0.1.2"
+wgpu = "31.0.1"
+bytemuck = { version = "1.21", features = ["derive"] }
+pollster = "0.4"
+thiserror = "2.0"
+
+[dev-dependencies]
+ratatui = "0.30.2"
+crossterm = "0.29.0"
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
