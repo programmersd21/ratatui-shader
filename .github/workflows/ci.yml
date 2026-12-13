@@ -5,17 +5,36 @@ on: [push, pull_request]
 permissions:
   contents: read
 
+# pushing twice fast shouldnt mean paying for two full wgpu compiles,
+# whoever pushed last wins and the older run gets cancelled
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # node24 runtime btw. v4 and older ran on node20 which github retired the runners for,
+      # v5 was the first node24 major and v7 is current, get with the times bestie
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: "rustfmt, clippy"
+      # smart cargo cache, also node24 since rust-cache 2.9.0. order matters here
+      # because the cache key includes the rustc version, so toolchain goes first.
+      # it prunes our own crates and incremental junk before saving so the cache
+      # doesnt balloon like a hand-rolled actions/cache on target/ would lol
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci
+          # keep the compiled deps even from a red run, a flaky test suite still warms the cache
+          cache-on-failure: true
+          # only main writes cache entries, pr branches restore but dont fill the quota
+          save-if: "${{ github.ref == 'refs/heads/main' }}"
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --all-targets --all-features -- -D warnings
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
       # gpu tests skip themselves out loud when the runner has no adapter,
       # llvmpipe rigs run them for real. either way nothing passes silently untested
-      - run: cargo test
-      - run: cargo build --examples
+      - run: cargo test --locked
+      - run: cargo build --locked --examples
