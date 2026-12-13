@@ -10,7 +10,7 @@ renders wgsl fragment shaders offscreen with wgpu and blits them into ratatui us
 
 ```toml
 [dependencies]
-ratatui-shader = "0.1.0"
+ratatui-shader = "0.2.0"
 ```
 
 ```rust
@@ -28,7 +28,14 @@ frame.render_stateful_widget(ShaderCanvas::new(), frame.area(), &mut shader);
 
 built-in presets: `PLASMA`, `RAYMARCH`, and `WAVE`.
 
-to write your own, just define `fs_main(uv: vec2<f32>) -> vec4<f32>`—the vertex triangle and uniform bindings get injected automatically. you get `u.time`, `u.dt`, `u.res`, and `u.mouse` out of the box.
+to write your own, just define `fs_main(uv: vec2<f32>) -> vec4<f32>`—the vertex triangle and uniform bindings get injected automatically. you get `u.time`, `u.dt`, `u.res`, and `u.mouse` out of the box:
+
+- `uv` runs `0.0..1.0` with `(0, 0)` at the top-left
+- `u.time` / `u.dt` are whatever you pass to `shader.update(...)` (seconds in the examples)
+- `u.res` is the pixel size, `(cols, rows * 2)` since each cell stacks two pixels
+- `u.mouse` is free-form data from `shader.set_mouse(...)`, the crate never interprets it
+
+bad wgsl comes back as an error with the line number in *your* shader, and a failed `reload` leaves the old shader running. the picture is one frame behind because of the double-buffered readback, and areas bigger than the device allows are skipped instead of crashing (a widget render cant return an error).
 
 ## examples
 
@@ -44,7 +51,7 @@ in `overlay`, hit `1`, `2`, or `3` to swap shaders, and `q` or `esc` to quit.
 
 - rust 1.88+
 - a terminal that supports truecolor (ghostty, kitty, wezterm, alacritty, etc.)
-- a gpu/backend wgpu can talk to (vulkan, metal, dx12, or llvmpipe)
+- a gpu/backend wgpu can talk to (vulkan, metal, dx12, or llvmpipe). if theres no real gpu, a software adapter (llvmpipe/lavapipe) is tried automatically before giving up
 
 ## dev
 

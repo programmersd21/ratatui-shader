@@ -7,6 +7,7 @@ use ratatui_core::layout::Rect;
 use ratatui_core::style::Color;
 use ratatui_core::widgets::StatefulWidget;
 
+/// owns the wgpu device, pipeline and readback ring. one per canvas you render.
 pub struct ShaderState {
     gpu: Gpu,
     uniforms: Uniforms,
@@ -14,6 +15,9 @@ pub struct ShaderState {
 }
 
 impl ShaderState {
+    /// grabs a gpu adapter (software fallback included) and compiles `wgsl`.
+    /// bad shader source comes back as [`ShaderError::Wgsl`] with line numbers
+    /// counted in your shader, not in the injected prelude.
     pub fn new(wgsl: &str) -> Result<Self, ShaderError> {
         Ok(Self {
             gpu: Gpu::new(wgsl)?,
@@ -22,15 +26,20 @@ impl ShaderState {
         })
     }
 
+    /// sets `u.time` and `u.dt` for the next render. both plain seconds in the examples.
     pub fn update(&mut self, time: f32, dt: f32) {
         self.uniforms.time = time;
         self.uniforms.dt = dt;
     }
 
+    /// copies four floats straight into `u.mouse`. the crate has no opinion on
+    /// what they mean, track mouse events yourself if you want them used
     pub fn set_mouse(&mut self, mouse: [f32; 4]) {
         self.uniforms.mouse = mouse;
     }
 
+    /// hot-swaps the shader. on error the old pipeline keeps running untouched,
+    /// so a typo mid-edit does not blank your terminal
     pub fn reload(&mut self, wgsl: &str) -> Result<(), ShaderError> {
         self.gpu.reload(wgsl)
     }
@@ -39,15 +48,25 @@ impl ShaderState {
         let w = u32::from(cols);
         // doubling height because each terminal cell packs two vertical pixels via ▀
         // the terminal gets twice the pixels for free, which feels like cheating but isn't
-        let h = u32::from(rows) * 2;
+        let Some(h) = u32::from(rows).checked_mul(2) else {
+            return;
+        };
 
-        // resizing the ring throws away in-flight frames, so only do it when the shape actually changed
+        // resizing the ring throws away in-flight frames, so only do it when the shape actually changed.
+        // if the new shape is 0 or bigger than the device allows, drop the old ring and skip the
+        // frame instead of handing wgpu a texture it is going to choke on (render() cannot return Err)
         let needs_resize = match &self.ring {
             Some(r) => r.width != w || r.height != h,
             None => true,
         };
         if needs_resize {
-            self.ring = Some(ReadbackRing::new(&self.gpu.device, w, h));
+            match ReadbackRing::new(&self.gpu.device, w, h) {
+                Ok(ring) => self.ring = Some(ring),
+                Err(_) => {
+                    self.ring = None;
+                    return;
+                }
+            }
         }
 
         let Some(ring) = &mut self.ring else {
@@ -97,6 +116,23 @@ impl ShaderState {
 }
 
 fn blit_half_blocks(data: &[u8], stride: usize, area: Rect, buf: &mut Buffer) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+
+    // work out up front whether this frame actually has enough bytes for the area.
+    // the old per-cell check bailed halfway through and left a half-old half-new
+    // frame on screen, which looked great and was entirely the wrong kind of art
+    let last_row = (u64::from(area.height) * 2 - 1) as usize;
+    let needed = last_row
+        .checked_mul(stride)
+        .and_then(|row| row.checked_add((u64::from(area.width) - 1) as usize * 4))
+        .and_then(|off| off.checked_add(3));
+    match needed {
+        Some(n) if n <= data.len() => {}
+        _ => return,
+    }
+
     for y in 0..area.height {
         let top_row = (y as usize * 2) * stride;
         let bot_row = (y as usize * 2 + 1) * stride;
@@ -105,12 +141,6 @@ fn blit_half_blocks(data: &[u8], stride: usize, area: Rect, buf: &mut Buffer) {
             let px = x as usize * 4;
             let t = top_row + px;
             let b = bot_row + px;
-
-            // safety net in case a resize raced with a mapped buffer slice
-            // slicing past the end is a great way to make the terminal cry
-            if b + 2 >= data.len() {
-                return;
-            }
 
             let fg = Color::Rgb(data[t], data[t + 1], data[t + 2]);
             let bg = Color::Rgb(data[b], data[b + 1], data[b + 2]);
@@ -123,6 +153,10 @@ fn blit_half_blocks(data: &[u8], stride: usize, area: Rect, buf: &mut Buffer) {
     }
 }
 
+/// stateless widget, all the state lives in [`ShaderState`]. render it with
+/// `frame.render_stateful_widget(ShaderCanvas::new(), area, &mut shader)`.
+/// the frame it draws is one frame behind (double-buffered readback), and
+/// zero-sized or absurdly large areas are skipped instead of erroring.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ShaderCanvas;
 
@@ -142,5 +176,60 @@ impl StatefulWidget for ShaderCanvas {
             return;
         }
         state.step(area.width, area.height, buf, area);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blits_top_pixel_as_fg_and_bottom_as_bg() {
+        // 2x2 cells = 2 wide, 4 pixel rows, stride 8 (no padding here, padding is below)
+        let mut data = vec![0u8; 8 * 4];
+        data[0..4].copy_from_slice(&[255, 0, 0, 255]); // top-left red
+        data[8..12].copy_from_slice(&[0, 0, 255, 255]); // bottom-left blue
+        data[4..8].copy_from_slice(&[0, 255, 0, 255]); // top-right green
+        data[12..16].copy_from_slice(&[255, 255, 255, 255]); // bottom-right white
+
+        let area = Rect::new(0, 0, 2, 2);
+        let mut buf = Buffer::empty(area);
+        blit_half_blocks(&data, 8, area, &mut buf);
+
+        assert_eq!(buf[(0, 0)].symbol(), "▀");
+        assert_eq!(buf[(0, 0)].fg, Color::Rgb(255, 0, 0));
+        assert_eq!(buf[(0, 0)].bg, Color::Rgb(0, 0, 255));
+        assert_eq!(buf[(1, 0)].fg, Color::Rgb(0, 255, 0));
+        assert_eq!(buf[(1, 0)].bg, Color::Rgb(255, 255, 255));
+    }
+
+    #[test]
+    fn blit_ignores_row_padding() {
+        // real readback pads every row to 256 bytes, the padding garbage must not leak in
+        let stride = 256;
+        let mut data = vec![0xEEu8; stride * 2];
+        data[0..4].copy_from_slice(&[10, 20, 30, 255]);
+        data[stride..stride + 4].copy_from_slice(&[40, 50, 60, 255]);
+
+        let area = Rect::new(0, 0, 1, 1);
+        let mut buf = Buffer::empty(area);
+        blit_half_blocks(&data, stride, area, &mut buf);
+
+        assert_eq!(buf[(0, 0)].fg, Color::Rgb(10, 20, 30));
+        assert_eq!(buf[(0, 0)].bg, Color::Rgb(40, 50, 60));
+    }
+
+    #[test]
+    fn blit_with_short_data_leaves_cells_untouched() {
+        // e.g. a resize raced the mapped frame. nothing should half-draw.
+        let area = Rect::new(0, 0, 2, 2);
+        let mut buf = Buffer::empty(area);
+        blit_half_blocks(&[255, 0, 0, 255], 8, area, &mut buf);
+
+        for x in 0..2 {
+            for y in 0..2 {
+                assert_eq!(buf[(x, y)].symbol(), " ");
+            }
+        }
     }
 }

@@ -1,7 +1,7 @@
 use crossterm::event::{self, Event, KeyCode};
 use ratatui::DefaultTerminal;
 use ratatui_shader::presets::PLASMA;
-use ratatui_shader::{ShaderCanvas, ShaderError, ShaderState};
+use ratatui_shader::{ShaderCanvas, ShaderState};
 use std::time::{Duration, Instant};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -12,7 +12,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 // here we go, the app loop!!! ლ(╹◡╹ლ)
-fn app(term: &mut DefaultTerminal, shader: &mut ShaderState) -> Result<(), ShaderError> {
+fn app(
+    term: &mut DefaultTerminal,
+    shader: &mut ShaderState,
+) -> Result<(), Box<dyn std::error::Error>> {
     let start = Instant::now();
     let mut last = start;
 
@@ -24,14 +27,14 @@ fn app(term: &mut DefaultTerminal, shader: &mut ShaderState) -> Result<(), Shade
 
         shader.update(elapsed, dt);
 
+        // draw errors used to get .ok()'d into the void, now they actually say something
         term.draw(|frame| {
             frame.render_stateful_widget(ShaderCanvas::new(), frame.area(), shader);
-        })
-        .ok();
+        })?;
 
         // ~60 fps cap so we dont melt the terminal emulator's ansi parser
-        if event::poll(Duration::from_millis(16)).unwrap_or(false)
-            && let Ok(Event::Key(key)) = event::read()
+        if event::poll(Duration::from_millis(16))?
+            && let Event::Key(key) = event::read()?
             && matches!(key.code, KeyCode::Char('q') | KeyCode::Esc)
         {
             break;
